@@ -212,7 +212,8 @@ const requestHandler = async function (req, res, next) {
   }
 
   if (DEBUG_MODE) {
-    console.log(`TYPE: ${String(req.url).split("?")[0]} - URL: ${href}`);
+    console.log(`TYPE: ${targetUrl.pathname} - URL: ${href}`);
+    console.log(`ORIGIN: ${req.get("origin")}`);
   }
 
   if (req.method === "HEAD") {

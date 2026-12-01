@@ -14,7 +14,9 @@ class HeatMap {
   }
 
   static init() {
-    /** @type {Map<String, Map<String, Number> >} */
+    /** @typedef {String} IP */
+    /** @typedef {String} URL_String */
+    /** @type {Map<IP, Map<URL_String, Number> >} */
     HeatMap._heatedIPs = new Map();
 
     HeatMap._heaterInit = true;
@@ -33,6 +35,12 @@ class HeatMap {
     return key;
   }
 
+  static getCleanUrl(url) {
+    // Remove any url data that can allow block bypassing (http vs https, query params, etc.).
+    // This will not error since for for method to be called, the url must first be validated.
+    return new URL(url).host;
+  }
+
   static handleRequest(req, res, targetUrl) {
     if (!HeatMap._heaterInit) {
       res.status(500).send("Server Error: Heat mapper has not initialized!");
@@ -40,11 +48,12 @@ class HeatMap {
     }
 
     const key = HeatMap.getIpKeyFromRequest(req);
+    const cleanUrl = HeatMap.getCleanUrl(targetUrl);
 
     if (HeatMap._heatedIPs.has(key)) {
       const flaggedResources = HeatMap._heatedIPs.get(key);
-      if (flaggedResources.has(targetUrl)) {
-        const requestsLeft = flaggedResources.get(targetUrl);
+      if (flaggedResources.has(cleanUrl)) {
+        const requestsLeft = flaggedResources.get(cleanUrl);
         if (requestsLeft <= 0) {
           if (DEBUG_MODE) {
             console.log(`HEAT BLOCK: ${targetUrl}`);
@@ -70,6 +79,7 @@ class HeatMap {
     if (contentLength > HeatMap.MIN_HEAT_MB) {
       isFlagged = true;
 
+      // 0-indexed. The request _after_ is blocked.
       switch (true) {
         case contentLength > MAX_CONTENT_LENGTH / 2:
           requestsLeft = 0;
@@ -91,17 +101,18 @@ class HeatMap {
       }
 
       const key = HeatMap.getIpKeyFromRequest(req);
+      const cleanUrl = HeatMap.getCleanUrl(targetUrl);
 
       if (HeatMap._heatedIPs.has(key)) {
         const flaggedResources = HeatMap._heatedIPs.get(key);
 
-        if (flaggedResources.has(targetUrl)) {
-          flaggedResources.set(targetUrl, flaggedResources.get(targetUrl) - 1);
+        if (flaggedResources.has(cleanUrl)) {
+          flaggedResources.set(cleanUrl, flaggedResources.get(cleanUrl) - 1);
         } else {
-          flaggedResources.set(targetUrl, requestsLeft);
+          flaggedResources.set(cleanUrl, requestsLeft);
         }
       } else {
-        HeatMap._heatedIPs.set(key, new Map([[targetUrl, requestsLeft]]));
+        HeatMap._heatedIPs.set(key, new Map([[cleanUrl, requestsLeft]]));
       }
     }
   }
