@@ -1,5 +1,9 @@
+/* Module Imports */
+const zlib = require("zlib");
+
 /* Setup */
-const HeatMap = require("./heat-map.js");
+const blockedUrls = require("./blocklist.json");
+const { getTargetUrl } = require("./proxy-utils.js");
 const { MAX_CONTENT_LENGTH, HEAD_CHECK_TIMEOUT } = require("./constants.js");
 
 /**
@@ -30,7 +34,8 @@ const getContentLength = async function (targetUrl) {
     });
 
     const length = headRes.headers.get("content-length");
-    return length ? Number(length) : null;
+    const parsed = length ? Number(length) : NaN;
+    return Number.isFinite(parsed) ? parsed : null;
   } catch {
     // HEAD is unsupported/blocked/timed out... just let it request
     return null;
@@ -57,24 +62,43 @@ const validateContentLength = async function (targetUrl, res) {
 /**
  * Monitors a proxied response stream and terminates it if it exceeds the maximum allowed size.
  *
+ * The callback runs exactly once: when the stream ends, or when it is aborted
+ * for exceeding the limit (with the size read so far, which is > MAX_CONTENT_LENGTH).
+ *
  * @param {IncomingMessage} proxyRes Response stream received
  * @param {Response} res Express response object
- * @param {Function} resultSizeCallback Callback that runs when the response size is fully read
+ * @param {Function} resultSizeCallback Callback that runs when the response size is known
  */
 const watchResponseSize = function (proxyRes, res, resultSizeCallback) {
   let size = 0;
+  let done = false;
+
+  const finish = () => {
+    if (done) return;
+    done = true;
+    resultSizeCallback(size);
+  };
+
   proxyRes.on("data", (chunk) => {
+    if (done) return;
     size += chunk.length;
 
     if (size > MAX_CONTENT_LENGTH) {
       proxyRes.destroy();
-      sendResExceedsLimit(res);
+
+      if (res.headersSent) {
+        // Body already started streaming, so a 413 can't be sent. Kill the
+        // connection or the client hangs on a response that never ends.
+        res.destroy();
+      } else {
+        sendResExceedsLimit(res);
+      }
+
+      finish();
     }
   });
 
-  proxyRes.on("end", () => {
-    resultSizeCallback(size);
-  });
+  proxyRes.on("end", finish);
 };
 
 /**
@@ -98,10 +122,43 @@ const decompressBody = (encoding, body) => {
   }
 };
 
+/**
+ * Rewrites a request path to match the target URL.
+ *
+ * @param {Request} req Express request object
+ * @returns {String} The rewritten path
+ */
+const pathRewriter = (_, req) => {
+  const url = getTargetUrl(req);
+  return url.pathname + url.search;
+};
+
+/**
+ * Checks if a URL is blocked.
+ *
+ * @param {string} href The URL to check
+ * @returns {boolean} True if the URL is blocked, false otherwise
+ */
+const isBlockedUrl = (href) => {
+  return blockedUrls.find((url) => {
+    if (url.charAt(0) === "$") {
+      const properUrl = url.substring(1);
+      return (
+        href.startsWith("https://" + properUrl) ||
+        href.startsWith("http://" + properUrl)
+      );
+    } else {
+      return href.includes(url);
+    }
+  });
+};
+
 module.exports = {
   sendResExceedsLimit,
   getContentLength,
   validateContentLength,
   watchResponseSize,
   decompressBody,
+  pathRewriter,
+  isBlockedUrl,
 };

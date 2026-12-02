@@ -1,8 +1,4 @@
-/* Module Imports */
-const zlib = require("zlib");
-
 /* Local Imports */
-const blockedUrls = require("./blocklist.json");
 const HeatMap = require("./heat-map.js");
 const TargetCache = require("./cacher.js");
 
@@ -16,23 +12,21 @@ const {
   setupResponseHeaders,
 } = require("./proxy-utils.js");
 const {
-  MAX_CONTENT_LENGTH,
   sendResExceedsLimit,
   getContentLength,
   validateContentLength,
   watchResponseSize,
   decompressBody,
+  pathRewriter,
+  isBlockedUrl,
 } = require("./pipeline-utils.js");
 
 /* Setup */
-const { DEBUG_MODE } = require("./constants.js");
+const { MAX_CONTENT_LENGTH, DEBUG_MODE } = require("./constants.js");
 
 const PROXY_OPTIONS = {
   router: (req) => getTargetUrl(req).origin,
-  pathRewrite: (_, req) => {
-    const url = getTargetUrl(req);
-    return url.pathname + url.search;
-  },
+  pathRewrite: pathRewriter,
   changeOrigin: true,
   followRedirects: true,
   logLevel: "warn",
@@ -46,21 +40,35 @@ const PROXY_OPTIONS = {
     },
     async proxyRes(proxyRes, req, res) {
       removeExtraHeaders(proxyRes);
+
+      const declared = Number(proxyRes.headers["content-length"]);
+      if (declared > MAX_CONTENT_LENGTH) {
+        proxyRes.destroy();
+        sendResExceedsLimit(res);
+        HeatMap.handleResponse(req, targetUrl.href, declared);
+        return;
+      }
+
       const isOk = setupResponseHeaders(proxyRes, res);
       const targetUrl = getTargetUrl(req);
 
       const contentType = proxyRes.headers["content-type"] || "";
+      const hasLength = proxyRes.headers["content-length"] !== undefined;
       const hasTransformation = Boolean(req.headers["x-transform"]);
       const willDirectlyPipe =
-        !hasTransformation && !(isOk && TargetCache.isCacheable(contentType));
+        hasLength &&
+        !hasTransformation &&
+        !(isOk && TargetCache.isCacheable(contentType));
 
       watchResponseSize(proxyRes, res, (contentLength) => {
-        if (willDirectlyPipe) {
-          HeatMap.handleResponse(req, res, targetUrl.href, contentLength);
+        if (willDirectlyPipe || contentLength > MAX_CONTENT_LENGTH) {
+          HeatMap.handleResponse(req, targetUrl.href, contentLength);
         }
       });
 
       if (willDirectlyPipe) {
+        if (DEBUG_MODE) console.log("SUCCESS: " + targetUrl.href);
+
         proxyRes.pipe(res);
         return;
       }
@@ -184,19 +192,7 @@ const requestHandler = async function (req, res, next) {
   const targetUrl = getTargetUrl(req);
   const href = targetUrl.href;
 
-  const isBlocked = blockedUrls.find((url) => {
-    if (url.charAt(0) === "$") {
-      const properUrl = url.substring(1);
-      return (
-        href.startsWith("https://" + properUrl) ||
-        href.startsWith("http://" + properUrl)
-      );
-    } else {
-      return href.includes(url);
-    }
-  });
-
-  if (isBlocked) {
+  if (isBlockedUrl(href)) {
     res.status(403).json({
       error: `Target resource is blocked by Reef Proxy`,
     });
@@ -212,13 +208,14 @@ const requestHandler = async function (req, res, next) {
   }
 
   if (DEBUG_MODE) {
+    const origin = req.get("origin") || req.get("referer");
     console.log(`TYPE: ${String(req.url).split("?")[0]} - URL: ${href}`);
-    console.log(`ORIGIN: ${req.get("origin") || req.get("referer")}`);
+    if (origin) console.log(`ORIGIN: ${origin}`);
   }
 
   if (req.method === "HEAD") {
     const contentLength = await getContentLength(targetUrl);
-    res.setHeader("Content-Length", contentLength);
+    if (contentLength !== null) res.setHeader("Content-Length", contentLength);
     res.status(200).end();
     return;
   }
@@ -245,7 +242,9 @@ const responseHandler = async function (req, res, body, data = {}) {
     return;
   }
 
-  HeatMap.handleResponse(req, res, data.targetUrl.href, body.length);
+  HeatMap.handleResponse(req, data.targetUrl.href, body.length);
+
+  if (DEBUG_MODE) console.log("SUCCESS: " + data.targetUrl.href);
 
   if (data.isScrape) {
     res.setHeader("Content-Type", data.contentType);

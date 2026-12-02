@@ -9,6 +9,6 @@ module.exports = {
   REQUEST_TIMEOUT: 60 * 60 * 1000, // expires after 1 hour
   CACHE_EXPIRES_SECS: 60 * 60, // expires after 1 hour
   CLEANUP_CYCLE: 15 * 60 * 1000, // 15 minutes
-  MEMORY_CLEANUP_CYCLE: 5 * 60 * 1000, // 5 minutes
+  MEMORY_CLEANUP_CYCLE: 2 * 60 * 1000, // 2 minutes
   HEAD_CHECK_TIMEOUT: 5000, // 5 seconds max to fetch a resource's HEAD
 };
