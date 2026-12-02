@@ -209,7 +209,7 @@ const requestHandler = async function (req, res, next) {
 
   if (DEBUG_MODE) {
     const origin = req.get("origin") || req.get("referer");
-    console.log(`TYPE: ${String(req.url).split("?")[0]} - URL: ${href}`);
+    console.log(`REQ URL: ${href}`);
     if (origin) console.log(`ORIGIN: ${origin}`);
   }
 

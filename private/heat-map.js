@@ -139,12 +139,13 @@ class HeatMap {
         requestsLeft = 5;
     }
 
-    if (DEBUG_MODE) {
-      console.log(`FLAG HEAT: ${targetUrl} - SIZE: ${contentLength}`);
-    }
-
     const key = HeatMap.getIpKeyFromRequest(req);
     const cleanUrl = HeatMap.getCleanUrl(targetUrl);
+
+    if (DEBUG_MODE) {
+      const size = Number(contentLength) / (1024 ** 2);
+      console.log(`FLAG HEAT: ${key} URL: ${targetUrl} - SIZE: ${size.toFixed(2)}`);
+    }
 
     let flaggedResources = HeatMap._heatedIPs.get(key);
     if (!flaggedResources) {

@@ -38,6 +38,10 @@ TargetCache.init(REQUEST_TIMEOUT);
 
 // Automate cleanup for cached data.
 setInterval(() => {
+  if (DEBUG_MODE) {
+      console.log("[-] Scheduled cleanup.");
+  }
+
   closeBrowser();
   proxyLimiter.scheduledCleanup();
   scrapeLimiter.scheduledCleanup();
