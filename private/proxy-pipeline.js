@@ -34,7 +34,6 @@ const PROXY_OPTIONS = {
   on: {
     proxyReq(proxyReq, req) {
       cleanupHeaders(proxyReq);
-
       proxyReq.removeHeader("origin");
       proxyReq.setHeader("referer", getTargetUrl(req).origin + "/");
     },
@@ -100,6 +99,7 @@ const PROXY_OPTIONS = {
 
           let finalContentType = contentType;
           if (hasTransformation) {
+            if (DEBUG_MODE) console.log("[+] Transformed!");
             const { type, content } = await applyTransformation(
               "proxy",
               req,
@@ -150,6 +150,7 @@ const handleScrape = async (req, res) => {
     const page = await newScrapePage(targetUrl.href);
     await new Promise((resolve) => setTimeout(resolve, scrapeDelay));
 
+    if (DEBUG_MODE) console.log("[+] Transformed!");
     const { type, content } = await applyTransformation(
       "scrape",
       req,
@@ -210,7 +211,7 @@ const requestHandler = async function (req, res, next) {
   if (DEBUG_MODE) {
     const origin = req.get("origin") || req.get("referer");
     console.log(`REQ URL: ${href}`);
-    if (origin) console.log(`ORIGIN: ${origin}`);
+    if (origin) console.log(`  > ORIGIN: ${origin}`);
   }
 
   if (req.method === "HEAD") {
@@ -243,8 +244,6 @@ const responseHandler = async function (req, res, body, data = {}) {
   }
 
   HeatMap.handleResponse(req, data.targetUrl.href, body.length);
-
-  if (DEBUG_MODE) console.log("SUCCESS: " + data.targetUrl.href);
 
   if (data.isScrape) {
     res.setHeader("Content-Type", data.contentType);

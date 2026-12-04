@@ -28,11 +28,9 @@ class RateLimiter {
       return false;
     }
 
-    const ipIdentifier = req.ip || req.headers["x-forwarded-for"] || "unknown";
-    const key = Buffer.from(ipIdentifier).toString("base64");
-
-    const now = Date.now();
+    const key = req.ip || "unknown";
     const record = this._limiter.get(key);
+    const now = Date.now();
 
     if (record === undefined) {
       this._limiter.set(key, {

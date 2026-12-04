@@ -38,10 +38,6 @@ TargetCache.init(REQUEST_TIMEOUT);
 
 // Automate cleanup for cached data.
 setInterval(() => {
-  if (DEBUG_MODE) {
-      console.log("[-] Scheduled cleanup.");
-  }
-
   closeBrowser();
   proxyLimiter.scheduledCleanup();
   scrapeLimiter.scheduledCleanup();
@@ -72,7 +68,7 @@ setInterval(() => {
 }, MEMORY_CLEANUP_CYCLE);
 
 const app = express();
-app.set("trust proxy", 1);
+app.set("trust proxy", 2);
 
 /* Route Setup */
 app.use("/get", express.json());
@@ -95,12 +91,9 @@ app.use(
     level: 6,
     filter(req, res) {
       const type = res.getHeader("Content-Type");
-
       if (typeof type === "string") {
         const isCompressible = /text|json|javascript|xml|svg/i.test(type);
-        if (isCompressible) {
-          return compression.filter(req, res);
-        }
+        if (isCompressible) return compression.filter(req, res);
       }
 
       return false;
