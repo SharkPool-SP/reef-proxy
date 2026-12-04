@@ -68,7 +68,7 @@ setInterval(() => {
 }, MEMORY_CLEANUP_CYCLE);
 
 const app = express();
-app.set("trust proxy", 2);
+app.set("trust proxy", 3);
 
 /* Route Setup */
 app.use("/get", express.json());
