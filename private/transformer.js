@@ -14,9 +14,11 @@
  * }
  */
 
+/* Local Imports */
 const { substring, indexedString } = require("./transformers/strings.js");
 const { jsonGet } = require("./transformers/json.js");
 const { query, queryAll } = require("./transformers/queries.js");
+const { DEBUG_MODE } = require("./constants.js");
 
 const TRANSFORMABLE_TYPES = new Set([
   "application/javascript",
@@ -174,6 +176,7 @@ const applyTransformation = async function (type, req, content, contentType) {
     const command = String(data.type).toLowerCase();
 
     if (ALLOWED_TRANSFORMS[type].includes(command)) {
+      if (DEBUG_MODE) console.log(`[+] Transformed: CMD: ${command} ARGS: ${JSON.stringify(data.args)}`);
       const transformed = await TRANSFORMATIONS[command](data.args, content);
 
       return {

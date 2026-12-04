@@ -99,7 +99,6 @@ const PROXY_OPTIONS = {
 
           let finalContentType = contentType;
           if (hasTransformation) {
-            if (DEBUG_MODE) console.log("[+] Transformed!");
             const { type, content } = await applyTransformation(
               "proxy",
               req,
@@ -150,7 +149,6 @@ const handleScrape = async (req, res) => {
     const page = await newScrapePage(targetUrl.href);
     await new Promise((resolve) => setTimeout(resolve, scrapeDelay));
 
-    if (DEBUG_MODE) console.log("[+] Transformed!");
     const { type, content } = await applyTransformation(
       "scrape",
       req,
@@ -185,7 +183,10 @@ const requestHandler = async function (req, res, next) {
   const limiterSuccess = req.url.startsWith("/scrape")
     ? scrapeLimiter.handleRequest(req, res)
     : proxyLimiter.handleRequest(req, res);
-  if (!limiterSuccess) return;
+  if (!limiterSuccess) {
+    if (DEBUG_MODE) console.log(`IP Block: ${req.ip}`);
+    return;
+  }
 
   const urlValidated = validateTargetUrl(req, res);
   if (!urlValidated) return;
