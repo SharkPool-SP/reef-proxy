@@ -7,65 +7,20 @@ const { createProxyMiddleware } = require("http-proxy-middleware");
 require("dotenv").config();
 
 /* Local Imports */
+const LifecycleManager = require("./private/lifecycle-manager.js");
 const {
   PROXY_OPTIONS,
   handleScrape,
   requestHandler,
 } = require("./private/proxy-pipeline.js");
-const { closeBrowser } = require("./private/scrape-helper.js");
-const RateLimiter = require("./private/rate-limiter.js");
-const HeatMap = require("./private/heat-map.js");
-const TargetCache = require("./private/cacher.js");
 
 /* Setup */
 const PUBLIC_ROUTE = __dirname + "/public/";
-const {
-  PORT,
-  MAX_REQUESTS,
-  DEBUG_MODE,
-  MAX_SCRAPES,
-  REQUEST_TIMEOUT,
-  CLEANUP_CYCLE,
-  MEMORY_CLEANUP_CYCLE,
-  MEMORY_THRESHOLD,
-} = require("./private/constants.js");
+const { PORT } = require("./private/constants.js");
 
-// Caches & Limiters
-const proxyLimiter = new RateLimiter(MAX_REQUESTS, REQUEST_TIMEOUT);
-const scrapeLimiter = new RateLimiter(MAX_SCRAPES, REQUEST_TIMEOUT);
-HeatMap.init();
-TargetCache.init(REQUEST_TIMEOUT);
-
-// Automate cleanup for cached data.
-setInterval(() => {
-  closeBrowser();
-  proxyLimiter.scheduledCleanup();
-  scrapeLimiter.scheduledCleanup();
-  HeatMap.scheduledCleanup();
-  TargetCache.scheduledCleanup();
-}, CLEANUP_CYCLE);
-
+LifecycleManager.init();
 const proxyMiddleware = createProxyMiddleware(PROXY_OPTIONS);
-const handleRequest = requestHandler.bind({
-  proxyLimiter,
-  scrapeLimiter,
-  HeatMap,
-});
-
-// Clear up some memory when we reach a high memory usage threshold.
-setInterval(() => {
-  const memoryMetrics = process.memoryUsage();
-
-  if (memoryMetrics.heapUsed > MEMORY_THRESHOLD) {
-    // Dont clear heat map/limiters. These are important for preventing abuse. Just clear the browser and cache.
-    closeBrowser();
-
-    if (DEBUG_MODE) {
-      console.log("[!] Memory Cap. Cache count: " + TargetCache._cache.size);
-      TargetCache.scheduledCleanup();
-    }
-  }
-}, MEMORY_CLEANUP_CYCLE);
+const handleRequest = requestHandler.bind(LifecycleManager.getRequestHelpers());
 
 const app = express();
 app.set("trust proxy", 3);
@@ -130,6 +85,7 @@ app.get("/scrape", handleRequest, handleScrape);
 const routeDocs = (_, res) => res.sendFile(PUBLIC_ROUTE + "pages/docs.html");
 app.get("/", routeDocs);
 app.get("/help", routeDocs);
+app.get("/logo", (_, res) => res.sendFile(PUBLIC_ROUTE + "pages/logo.svg"));
 
 app.get("/wakeup-service", (_, res) => {
   res.status(200);
