@@ -1,9 +1,10 @@
 /* Local Imports */
-const HeatMap = require("./heat-map.js");
-const TargetCache = require("./cacher.js");
+const HeatMap = require("./utility/heat-map.js");
+const TargetCache = require("./utility/cacher.js");
+const LifecycleManager = require("./lifecycle-manager.js");
 
 const { applyTransformation } = require("./transformer.js");
-const { newScrapePage } = require("./scrape-helper.js");
+const { newScrapePage } = require("./utility/scrape-helper.js");
 const {
   validateTargetUrl,
   getTargetUrl,
@@ -66,8 +67,6 @@ const PROXY_OPTIONS = {
       });
 
       if (willDirectlyPipe) {
-        if (DEBUG_MODE) console.log("SUCCESS: " + targetUrl.href);
-
         proxyRes.pipe(res);
         return;
       }
@@ -179,6 +178,7 @@ const handleScrape = async (req, res) => {
  */
 const requestHandler = async function (req, res, next) {
   const { proxyLimiter, scrapeLimiter } = this;
+  LifecycleManager.handleRequest();
 
   const limiterSuccess = req.url.startsWith("/scrape")
     ? scrapeLimiter.handleRequest(req, res)

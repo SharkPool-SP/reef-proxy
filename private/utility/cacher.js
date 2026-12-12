@@ -4,28 +4,34 @@ const crypto = require("crypto");
  * TargetCache temporarily caches responses to save bandwidth.
  */
 class TargetCache {
-  static CACHEABLES = [
-    "text/html",
-    "application/json",
-    "text/plain",
-    "text/css",
-    "text/javascript",
-    "application/javascript",
-    "application/ecmascript",
-    "application/ld+json",
-    "image/svg+xml",
-    "text/markdown",
-    "text/csv",
-    "text/xml",
-    "application/xml",
-  ];
+  static get CACHEABLES() {
+    return [
+      "text/html",
+      "application/json",
+      "text/plain",
+      "text/css",
+      "text/javascript",
+      "application/javascript",
+      "application/ecmascript",
+      "application/ld+json",
+      "image/svg+xml",
+      "text/markdown",
+      "text/csv",
+      "text/xml",
+      "application/xml",
+    ];
+  }
 
-  static CACHE_TIMEOUT = 0;
+  static get MAX_CACHE_MB() {
+    return 2 * 1024 * 1024; // 2 MB
+  }
+
+  static initialized = false;
+  static maxCacheSize = 0;
+  static timeout = 0;
 
   /** @type {Map<String, { exp: Number, status: Number, contentType: String, data: any }>} */
   static _cache = new Map();
-
-  static initialized = false;
 
   static _genCacheID(req, targetUrl) {
     const key = JSON.stringify({
@@ -38,13 +44,24 @@ class TargetCache {
     return crypto.createHash("sha256").update(key, "utf8").digest("hex");
   }
 
+  static _capCacheQueue() {
+    // If the cache size exceeds the limit, remove the oldest entry.
+    if (this._cache.size > this.maxCacheSize) {
+      const firstKey = this._cache.keys().next().value;
+      if (firstKey) {
+        this._cache.delete(firstKey);
+      }
+    }
+  }
+
   static isCacheable(contentType) {
     const mimeType = contentType.split(";")[0];
     return TargetCache.CACHEABLES.indexOf(mimeType) > -1;
   }
 
-  static init(timeout) {
-    TargetCache.CACHE_TIMEOUT = Number(timeout);
+  static init(maxCacheSize, timeout) {
+    TargetCache.maxCacheSize = Number(maxCacheSize);
+    TargetCache.timeout = Number(timeout);
     TargetCache.initialized = true;
   }
 
@@ -84,14 +101,17 @@ class TargetCache {
 
   static handleResponse(req, targetUrl, status, contentType, data) {
     if (status < 200 || status >= 300) return;
+    if (data.length > TargetCache.MAX_CACHE_MB) return;
 
     const cacheID = TargetCache._genCacheID(req, targetUrl);
     TargetCache._cache.set(cacheID, {
-      exp: Date.now() + TargetCache.CACHE_TIMEOUT,
+      exp: Date.now() + TargetCache.timeout,
       status,
       contentType,
       data,
     });
+
+    this._capCacheQueue();
   }
 }
 

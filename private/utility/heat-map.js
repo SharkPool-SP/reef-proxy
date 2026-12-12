@@ -6,8 +6,6 @@
  * size, they can only re-request it a certain number of times before they
  * are temporarily blocked for any future access to the resource.
  */
-const { DEBUG_MODE, MAX_CONTENT_LENGTH } = require("./constants.js");
-
 class HeatMap {
   static get MIN_HEAT_MB() {
     return 1 * 1024 * 1024; // 1 MB
@@ -18,11 +16,27 @@ class HeatMap {
     return 5;
   }
 
-  static init() {
+  static maxContentLength = 0;
+  static _debug = false;
+
+  static init(MAX_CONTENT_LENGTH, DEBUG_MODE = false) {
+    HeatMap.maxContentLength = Number(MAX_CONTENT_LENGTH);
+    HeatMap._debug = DEBUG_MODE;
+
     /** @typedef {String} IP */
     /** @typedef {String} URL_String */
-    /** @type {Map<IP, Map<URL_String, Number> >} */
+
+    /**
+     * Tracks IP addresses and their flagged resources.
+     * @type {Map<IP, Map<URL_String, Number> >}
+     */
     HeatMap._heatedIPs = new Map();
+
+    /**
+     * Tracks global flagged resources and their request limits.
+     * @type {Map<URL_String, Number>}
+     */
+    HeatMap._heatedResources = new Map();
 
     /**
      * Requests that passed handleRequest but have not finished yet.
@@ -36,6 +50,7 @@ class HeatMap {
   static scheduledCleanup() {
     if (HeatMap._heaterInit) {
       HeatMap._heatedIPs.clear();
+      HeatMap._heatedResources.clear();
     }
   }
 
@@ -50,11 +65,24 @@ class HeatMap {
     return urlObj.host + urlObj.pathname;
   }
 
-  static _getInflight(key, cleanUrl) {
+  static calculateHeatLimit(contentLength) {
+    switch (true) {
+      case contentLength > HeatMap.maxContentLength / 2:
+        return 0;
+      case contentLength > HeatMap.maxContentLength / 4:
+        return 2;
+      case contentLength > HeatMap.maxContentLength / 5:
+        return 3;
+      default:
+        return 5;
+    }
+  }
+
+  static getInflight(key, cleanUrl) {
     return HeatMap._inflight.get(key)?.get(cleanUrl) ?? 0;
   }
 
-  static _addInflight(key, cleanUrl) {
+  static addInflight(key, cleanUrl) {
     let resources = HeatMap._inflight.get(key);
     if (!resources) {
       resources = new Map();
@@ -64,7 +92,7 @@ class HeatMap {
     resources.set(cleanUrl, (resources.get(cleanUrl) ?? 0) + 1);
   }
 
-  static _releaseInflight(key, cleanUrl) {
+  static releaseInflight(key, cleanUrl) {
     const resources = HeatMap._inflight.get(key);
     if (!resources) return;
 
@@ -85,11 +113,11 @@ class HeatMap {
 
     const key = HeatMap.getIpKeyFromRequest(req);
     const cleanUrl = HeatMap.getCleanUrl(targetUrl);
-    const inflight = HeatMap._getInflight(key, cleanUrl);
+    const inflight = HeatMap.getInflight(key, cleanUrl);
 
     // Cap parallel requests so a burst can't all pass before any is counted.
     if (inflight >= HeatMap.MAX_CONCURRENT) {
-      if (DEBUG_MODE) console.log(`HEAT BLOCK: ${targetUrl}`);
+      if (HeatMap._debug) console.log(`HEAT BLOCK: ${targetUrl}`);
       return false;
     }
 
@@ -100,7 +128,7 @@ class HeatMap {
       // Requests already in flight will each consume one of the remaining
       // slots when they finish, so count them against the budget now.
       if (requestsLeft <= 0 || inflight >= requestsLeft) {
-        if (DEBUG_MODE) console.log(`HEAT BLOCK: ${targetUrl}`);
+        if (HeatMap._debug) console.log(`HEAT BLOCK: ${targetUrl}`);
         return false;
       }
     }
@@ -108,8 +136,8 @@ class HeatMap {
     // Reserve a slot, released when the response closes for any reason
     // (finished, aborted, errored, cache hit, etc.). handleResponse runs
     // before "close", so the final count is recorded before release.
-    HeatMap._addInflight(key, cleanUrl);
-    res.once("close", () => HeatMap._releaseInflight(key, cleanUrl));
+    HeatMap.addInflight(key, cleanUrl);
+    res.once("close", () => HeatMap.releaseInflight(key, cleanUrl));
 
     return true;
   }
@@ -124,27 +152,15 @@ class HeatMap {
     if (!(contentLength > HeatMap.MIN_HEAT_MB)) return;
 
     // 0-indexed. The request _after_ is blocked.
-    let requestsLeft;
-    switch (true) {
-      case contentLength > MAX_CONTENT_LENGTH / 2:
-        requestsLeft = 0;
-        break;
-      case contentLength > MAX_CONTENT_LENGTH / 4:
-        requestsLeft = 2;
-        break;
-      case contentLength > MAX_CONTENT_LENGTH / 5:
-        requestsLeft = 3;
-        break;
-      default:
-        requestsLeft = 5;
-    }
-
+    const requestsLeft = HeatMap.calculateHeatLimit(contentLength);
     const key = HeatMap.getIpKeyFromRequest(req);
     const cleanUrl = HeatMap.getCleanUrl(targetUrl);
 
-    if (DEBUG_MODE) {
-      const size = Number(contentLength) / (1024 ** 2);
-      console.log(`FLAG HEAT: ${key} URL: ${targetUrl} - SIZE: ${size.toFixed(2)}`);
+    if (HeatMap._debug) {
+      const size = Number(contentLength) / 1024 ** 2;
+      console.log(
+        `FLAG HEAT: ${key} URL: ${targetUrl} - SIZE: ${size.toFixed(2)}`,
+      );
     }
 
     let flaggedResources = HeatMap._heatedIPs.get(key);
