@@ -1,10 +1,12 @@
 /**
  * Heat Map tracks requests and prevents users from repeatedly sending too
- * many requests to a heavy resource from their IP address.
+ * many requests to a heavy resource.
  *
  * Essentially, if a user requests a resource that is bigger than a certain
- * size, they can only re-request it a certain number of times before they
- * are temporarily blocked for any future access to the resource.
+ * threshold, they can only re-request it a certain number of times before
+ * they are temporarily blocked for any future access to the resource.
+ *
+ * This also applies to all users globally, but the threshold is higher.
  */
 class HeatMap {
   static get MIN_HEAT_MB() {
@@ -18,6 +20,7 @@ class HeatMap {
 
   static maxContentLength = 0;
   static _debug = false;
+  static _heaterInit = false;
 
   static init(MAX_CONTENT_LENGTH, DEBUG_MODE = false) {
     HeatMap.maxContentLength = Number(MAX_CONTENT_LENGTH);
@@ -31,12 +34,11 @@ class HeatMap {
      * @type {Map<IP, Map<URL_String, Number> >}
      */
     HeatMap._heatedIPs = new Map();
-
     /**
-     * Tracks global flagged resources and their request limits.
+     * Tracks global flagged resources and their remaining requests.
      * @type {Map<URL_String, Number>}
      */
-    HeatMap._heatedResources = new Map();
+    HeatMap._globalHeat = new Map();
 
     /**
      * Requests that passed handleRequest but have not finished yet.
@@ -48,10 +50,11 @@ class HeatMap {
   }
 
   static scheduledCleanup() {
-    if (HeatMap._heaterInit) {
-      HeatMap._heatedIPs.clear();
-      HeatMap._heatedResources.clear();
-    }
+    if (!HeatMap._heaterInit) return;
+
+    HeatMap._heatedIPs.clear();
+    HeatMap._globalHeat.clear();
+    HeatMap._inflight.clear();
   }
 
   static getIpKeyFromRequest(req) {
@@ -59,8 +62,6 @@ class HeatMap {
   }
 
   static getCleanUrl(url) {
-    // Remove any url data that can allow block bypassing (http vs https, query params, etc.).
-    // This will not error since for method to be called, the url must first be validated.
     const urlObj = new URL(url);
     return urlObj.host + urlObj.pathname;
   }
@@ -121,21 +122,27 @@ class HeatMap {
       return false;
     }
 
+    // User heat budget, tracked by IP.
     const flaggedResources = HeatMap._heatedIPs.get(key);
     if (flaggedResources && flaggedResources.has(cleanUrl)) {
       const requestsLeft = flaggedResources.get(cleanUrl);
 
-      // Requests already in flight will each consume one of the remaining
-      // slots when they finish, so count them against the budget now.
       if (requestsLeft <= 0 || inflight >= requestsLeft) {
         if (HeatMap._debug) console.log(`HEAT BLOCK: ${targetUrl}`);
         return false;
       }
     }
 
-    // Reserve a slot, released when the response closes for any reason
-    // (finished, aborted, errored, cache hit, etc.). handleResponse runs
-    // before "close", so the final count is recorded before release.
+    // Global heat budget, shared across all users.
+    if (HeatMap._globalHeat.has(cleanUrl)) {
+      const requestsLeft = HeatMap._globalHeat.get(cleanUrl);
+
+      if (requestsLeft <= 0) {
+        if (HeatMap._debug) console.log(`HEAT BLOCK: ${targetUrl}`);
+        return false;
+      }
+    }
+
     HeatMap.addInflight(key, cleanUrl);
     res.once("close", () => HeatMap.releaseInflight(key, cleanUrl));
 
@@ -148,10 +155,8 @@ class HeatMap {
       return;
     }
 
-    // As of right now, we only flag requests larger than MIN_HEAT_MB
     if (!(contentLength > HeatMap.MIN_HEAT_MB)) return;
 
-    // 0-indexed. The request _after_ is blocked.
     const requestsLeft = HeatMap.calculateHeatLimit(contentLength);
     const key = HeatMap.getIpKeyFromRequest(req);
     const cleanUrl = HeatMap.getCleanUrl(targetUrl);
@@ -169,10 +174,18 @@ class HeatMap {
       HeatMap._heatedIPs.set(key, flaggedResources);
     }
 
+    // Update user heat.
     if (flaggedResources.has(cleanUrl)) {
       flaggedResources.set(cleanUrl, flaggedResources.get(cleanUrl) - 1);
     } else {
       flaggedResources.set(cleanUrl, requestsLeft);
+    }
+
+    // Update global heat.
+    if (HeatMap._globalHeat.has(cleanUrl)) {
+      HeatMap._globalHeat.set(cleanUrl, HeatMap._globalHeat.get(cleanUrl) - 1);
+    } else {
+      HeatMap._globalHeat.set(cleanUrl, (requestsLeft + 1) * 5);
     }
   }
 }
