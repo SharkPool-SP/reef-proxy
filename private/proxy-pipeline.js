@@ -39,6 +39,8 @@ const PROXY_OPTIONS = {
       proxyReq.setHeader("referer", getTargetUrl(req).origin + "/");
     },
     async proxyRes(proxyRes, req, res) {
+      const targetUrl = getTargetUrl(req);
+
       removeExtraHeaders(proxyRes);
 
       const declared = Number(proxyRes.headers["content-length"]);
@@ -50,8 +52,6 @@ const PROXY_OPTIONS = {
       }
 
       const isOk = setupResponseHeaders(proxyRes, res);
-      const targetUrl = getTargetUrl(req);
-
       const contentType = proxyRes.headers["content-type"] || "";
       const hasLength = proxyRes.headers["content-length"] !== undefined;
       const hasTransformation = Boolean(req.headers["x-transform"]);

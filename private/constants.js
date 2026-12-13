@@ -10,7 +10,7 @@ module.exports = {
   HEAD_CHECK_TIMEOUT: 5000, // 5 seconds max to fetch a resource's HEAD
 
   /* Resource Management */
-  MEMORY_THRESHOLD: process.env.MEMORY_THRESHOLD || 490 * 1024 * 1024, // Force clean up resources when memory usage exceeds this threshold (490MB)
+  MEMORY_THRESHOLD: process.env.MEMORY_THRESHOLD || 400 * 1024 * 1024, // Force clean up resources when memory usage exceeds this threshold (400MB)
 
   CLEANUP_CYCLE: 15 * 60 * 1000, // 15 minutes
   MEMORY_CLEANUP_CYCLE: 1 * 60 * 1000, // 1 minute
