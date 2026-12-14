@@ -63,7 +63,12 @@ class HeatMap {
 
   static getCleanUrl(url) {
     const urlObj = new URL(url);
-    return urlObj.host + urlObj.pathname;
+    const maxPaths = 3; // Only use 'maxPaths' url paths
+
+    const segments = urlObj.pathname.split("/").filter(Boolean);
+    const trimmedPath = segments.length ? "/" + segments.slice(0, maxPaths).join("/") : "";
+
+    return urlObj.host + trimmedPath;
   }
 
   static calculateHeatLimit(contentLength) {
@@ -185,7 +190,7 @@ class HeatMap {
     if (HeatMap._globalHeat.has(cleanUrl)) {
       HeatMap._globalHeat.set(cleanUrl, HeatMap._globalHeat.get(cleanUrl) - 1);
     } else {
-      HeatMap._globalHeat.set(cleanUrl, (requestsLeft + 1) * 5);
+      HeatMap._globalHeat.set(cleanUrl, (requestsLeft + 1) * 2);
     }
   }
 }
